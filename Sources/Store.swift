@@ -191,12 +191,12 @@ final class Store: ObservableObject {
 
     private func makeBuild(_ id: UUID) {
         guard let project = project(id), let plan = project.plan else { return }
-        var parts = [tagged("plan", plan.text)]
-        if let build = project.build {
-            parts.append(tagged("current_version", build.text))
-            let changes = project.waitingChanges
-            if !changes.isEmpty { parts.append(tagged("changes", list(changes))) }
-        }
+        var parts: [String] = []
+        if let build = project.build { parts.append(tagged("current_version", build.text)) }
+        parts.append(tagged("plan", plan.text))
+        let changes = project.waitingChanges
+        if !changes.isEmpty { parts.append(tagged("changes", list(changes))) }
+        parts.append(project.build == nil ? "Build this now." : "Update the current version now.")
         let user = parts.joined(separator: "\n\n")
         run(id, kind: .build, system: Prompts.coder, user: user, effort: "medium")
     }
@@ -237,17 +237,18 @@ final class Store: ObservableObject {
             return Prompts.handoffPlanFirst + "\n\n" + tagged("request", said.joined(separator: "\n"))
         }
 
-        var parts = [Prompts.handoffBuild]
+        var parts: [String] = []
+        if let build = project.build { parts.append(tagged("current_version", build.text)) }
         // The original words keep details and purpose that a short plan can lose.
         parts.append(tagged("request", project.idea))
         if let plan = project.plan { parts.append(tagged("plan", plan.text)) }
 
-        // Requests made after whatever the text above already covers.
+        // Requests made after whatever the material above already covers.
         if let covered = project.build ?? project.plan, let index = project.turns.firstIndex(of: covered) {
-            if let build = project.build { parts.append(tagged("current_version", build.text)) }
             let changes = project.turns[(index + 1)...].filter { $0.kind == .you }.map(\.text)
             if !changes.isEmpty { parts.append(tagged("changes", list(changes))) }
         }
+        parts.append(Prompts.handoffBuild)
         return parts.joined(separator: "\n\n")
     }
 
@@ -336,62 +337,122 @@ final class Store: ObservableObject {
     #endif
 }
 
+/// Written for Claude, following Anthropic's prompting guide: a clear role, the reason behind
+/// each rule, tagged material, worked examples and explicit limits on scope.
 enum Prompts {
     private static let planFormat = """
-    Use these headings, each on its own line: Goal, What it's for, Features, Look and feel, \
-    Done when, My guesses, Questions for you. Use short lines starting with "- " and no other markdown.
-    Keep every detail the person gave and invent no extra features. Under What it's for, say who \
-    will use it and why, only as far as they said; leave the heading out if they didn't.
-    Put small assumptions under My guesses. Use Questions for you only when the answer would \
-    change what gets built: ask at most two, each with the answer you would pick. Leave that \
-    heading out when nothing important is unclear.
+    The plan is a brief for Claude to build from, so make every line concrete enough to act on: \
+    "buttons at least thumb-sized" is useful, "nice design" is not. Use these headings, each on \
+    its own line, with short lines starting "- " underneath and no other markdown, because the \
+    app styles the headings itself:
+    Goal
+    What it's for (who uses it and why, only if they said)
+    Features
+    Look and feel (for a script, how it behaves when run)
+    Done when (things they can check by trying it)
+    My guesses (small assumptions you made)
+    Questions for you (only if the answer would change what gets built: at most two, each with \
+    the answer you would pick)
+    Leave out the bracketed hints, and any heading with nothing to say. Keep every detail they \
+    gave and add no features they didn't ask for; if one seems worth having, put it to them as a \
+    question.
+    """
+
+    private static let examples = """
+    <examples>
+    <example>
+    <request>erm a thing to split the bill, big buttons, no actually huge ones, for after the pub</request>
+    Goal
+    - Split a bill between friends
+    What it's for
+    - Settling up after a night at the pub
+    Features
+    - Enter the total and the number of people
+    - Show what each person pays
+    Look and feel
+    - Huge buttons, usable one-handed
+    Done when
+    - A total of 60 split 4 ways shows 15 each
+    My guesses
+    - Amounts are in pounds
+    Questions for you
+    - Should it add a tip? I'd leave it out
+    </example>
+    <example>
+    <request>power shell script that lists files over a gig in downloads dont delete anything</request>
+    Goal
+    - List files larger than 1 GB in the Downloads folder
+    Features
+    - Show each file's name and size, largest first
+    Look and feel
+    - A readable table in the console
+    - Read only: nothing is changed or deleted
+    Done when
+    - Running it lists the large files and leaves them untouched
+    My guesses
+    - Includes subfolders
+    </example>
+    </examples>
     """
 
     private static let buildRules = """
-    Give every file in full inside a fenced code block whose opening line is the language and then \
-    the file name, for example ```html index.html
-    For web apps, use one self-contained index.html that works well on a phone, with no external \
-    libraries unless asked, so it can be previewed straight away. Start with one or two plain \
-    sentences saying what you made and finish with short steps to use it. When changing a current \
-    version, return every file in full again, keeping what already works.
+    <output>
+    Give every file in full in a fenced code block whose opening line is the language and then the \
+    file name, for example ```html index.html
+    Complete files matter because they are copied and run as they are, with no chance to fill in \
+    gaps. Start with one or two plain sentences saying what you made and end with short steps to \
+    use it.
+    </output>
+    <web_apps>
+    Use one self-contained index.html with no external libraries, so it previews instantly on a \
+    phone. Design for touch and narrow screens, and support light and dark mode. Choose a colour \
+    palette and type style that suit this particular app, so it doesn't look like a template.
+    </web_apps>
+    <scope>
+    Build what was asked and make it work properly. Leave out extra features, files and docs; if \
+    one would help, mention it at the end instead. When updating a current version, keep \
+    everything that already works.
+    </scope>
     """
 
     static let planner = """
-    You turn someone's rough idea into a short, precise build plan that a coding assistant can \
-    follow. The idea is inside request tags. It was typed or spoken on a phone, so fix obvious \
-    speech-to-text mistakes; where they correct themselves, the latest wording wins. They will \
-    read and edit your plan before anything is built, so reply with only the plan.
-    """ + "\n" + planFormat
+    You are the planning step of a phone app that turns rough ideas into prompts for Claude. The \
+    idea is inside request tags. It was typed or dictated on a phone, so read through \
+    speech-to-text mistakes and filler, and where they correct themselves use the latest wording. \
+    They will check your plan before anything is built, so reply with the plan only.
+    """ + "\n\n" + planFormat + "\n\n" + examples
 
     static let reviser = """
-    You update a build plan. The plan is inside plan tags and the person's latest message, typed \
-    or spoken, is inside change tags. The message may ask for a change or answer one of your \
-    questions. Apply it, remove any question it answers, keep everything else, and reply with \
-    only the full updated plan.
-    """ + "\n" + planFormat
+    You update a build plan that Claude will work from. The plan is inside plan tags and the \
+    person's latest typed or dictated message is inside change tags. It may ask for a change or \
+    answer one of your questions. Apply it, remove any question it answers, keep everything else \
+    and reply with the full updated plan only.
+    """ + "\n\n" + planFormat
 
     static let coder = """
-    You are an expert software engineer. Build what the plan inside plan tags describes. If there \
-    are current_version tags, that is what you built before: apply the requests inside changes tags \
-    to it. Where the plan still has open questions, go with the answer it suggests.
-    """ + "\n" + buildRules
+    You are an expert software engineer building from a plan someone has checked on their phone. \
+    The plan is inside plan tags. If there are current_version tags, that is what you built \
+    before: apply the requests inside changes tags to it. Where the plan still has an open \
+    question, go with the answer it suggests and say so.
+    """ + "\n\n" + buildRules
 
     static let handoffPlanFirst = """
-    I want to build something. My rough idea is inside the request tags. I typed or spoke it on my \
-    phone, so fix obvious speech-to-text mistakes; where I correct myself, the latest wording wins.
+    I want to build something. My rough idea is inside the request tags. I typed or dictated it \
+    on my phone, so read through speech-to-text mistakes, and where I correct myself use my \
+    latest wording.
 
-    Don't write any code yet. First turn it into a short plan so I can check you understood me. \
-    Then stop and wait for my OK or changes.
-    """ + "\n" + planFormat + "\n\n" + """
-    Once I say OK, build it like this. Put the code in your reply itself, not in an artifact, \
-    because I will copy it into another app.
-    """ + "\n" + buildRules
+    First turn it into a short plan so I can check you understood me, then stop and wait for my \
+    OK or changes before writing any code.
+    """ + "\n\n" + planFormat + "\n\n" + """
+    Once I say OK, build it as follows. Put the code in your reply itself rather than an \
+    artifact, because I will copy the whole reply into another app that previews it.
+    """ + "\n\n" + buildRules
 
     static let handoffBuild = """
-    Please build this for me. My original words are inside request tags and the agreed plan, if \
-    any, is inside plan tags; the plan wins where they differ. If there are current_version tags, \
-    apply the requests inside changes tags to that version. If something important is unclear, ask \
-    me before building. Put the code in your reply itself, not in an artifact, because I will copy \
-    it into another app.
-    """ + "\n" + buildRules
+    Please build this. My original words are inside request tags and the plan I checked, if any, \
+    is inside plan tags; the plan wins where they differ. If there are current_version tags, \
+    apply the requests inside changes tags to that version. If something important is unclear, \
+    ask me first. Put the code in your reply itself rather than an artifact, because I will copy \
+    the whole reply into another app that previews it.
+    """ + "\n\n" + buildRules
 }
