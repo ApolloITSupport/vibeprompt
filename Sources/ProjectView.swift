@@ -50,7 +50,9 @@ struct ProjectView: View {
                 store.ask(said, in: projectID) { change = "" }
             }
             .padding(.horizontal, 12)
-            .padding(.bottom, 8)
+            .padding(.vertical, 8)
+            // Stops the conversation showing through underneath the box.
+            .background(Theme.background)
         }
         .navigationTitle(project?.title ?? "")
         .navigationBarTitleDisplayMode(.inline)
