@@ -15,6 +15,12 @@ inside the app.
 With a free Apple ID the app stops opening after 7 days. Reinstall over the top
 to keep your projects.
 
+## Use your Claude plan instead
+
+Tap **Claude app** to open Claude with your prompt filled in (it is copied too).
+Press send there, copy the answer, come back and tap **Paste** to preview it.
+No API key needed. Choose Chat or Claude Code in Settings.
+
 ## Claude API credits
 
 - Create a key at https://platform.claude.com/settings/keys and add credits.

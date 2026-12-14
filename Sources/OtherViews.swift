@@ -46,7 +46,7 @@ struct WelcomeView: View {
                 }
                 .card()
 
-                Button("Look around first") { store.showWelcome = false }
+                Button("Skip: just use the Claude app") { store.showWelcome = false }
                     .frame(maxWidth: .infinity)
             }
             .padding(24)
@@ -108,7 +108,18 @@ struct SettingsView: View {
                     Text("An estimate of what this app has used. It can't see your balance, so check the Console for exact figures. Set a spend limit there too.")
                 }
 
-                Section("Which Claude") {
+                Section {
+                    Picker("Open in", selection: $store.claudeAppMode) {
+                        Text("Chat").tag("chat")
+                        Text("Claude Code").tag("code")
+                    }
+                } header: {
+                    Text("Claude app")
+                } footer: {
+                    Text("Uses your Claude plan, not API credits. Claude Code needs a plan that includes it.")
+                }
+
+                Section("Which Claude (API)") {
                     ForEach(ClaudeModel.allCases) { model in
                         Button {
                             store.model = model

@@ -41,6 +41,15 @@ struct RootView: View {
         } message: { _ in
             Text("You've used about \(Money.text(store.spentThisMonth)) of Claude API credits this month. Carry on?")
         }
+        .alert("Paste it into Claude", isPresented: Binding(
+            get: { store.pasteNeeded != nil },
+            set: { if !$0 { store.pasteNeeded = nil } }
+        ), presenting: store.pasteNeeded) { url in
+            Button("Open Claude") { UIApplication.shared.open(url) }
+            Button("Cancel", role: .cancel) {}
+        } message: { _ in
+            Text("This one is too long to fill in for you. It's copied, so paste it into the message box.")
+        }
         // "Hey Siri, new VibePrompt idea" always lands on the home screen.
         .onChange(of: launcher.dictate, initial: true) { _, wanted in
             if wanted { store.path = [] }

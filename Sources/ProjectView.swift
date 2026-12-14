@@ -46,7 +46,11 @@ struct ProjectView: View {
         }
         .background(Theme.background)
         .safeAreaInset(edge: .bottom) {
-            Composer(placeholder: "Ask for a change...", sendLabel: "Send", text: $change) { said in
+            Composer(placeholder: "Ask for a change...", sendLabel: "Send", text: $change,
+                     openInClaude: { said in
+                         change = ""
+                         store.openClaudeApp(projectID, adding: said)
+                     }) { said in
                 store.ask(said, in: projectID) { change = "" }
             }
             .padding(.horizontal, 12)
@@ -98,6 +102,22 @@ struct ProjectView: View {
                 Button("Apply my change", systemImage: "arrow.clockwise") { store.next(projectID) }
                     .buttonStyle(BigButtonStyle())
             }
+
+            VStack(spacing: 10) {
+                Button(project.build == nil ? "Build in the Claude app" : "Continue in the Claude app",
+                       systemImage: "arrow.up.forward.app") {
+                    store.openClaudeApp(projectID)
+                }
+                .buttonStyle(PillStyle())
+
+                HStack {
+                    Text("Copied Claude's answer?").font(.footnote).foregroundStyle(.secondary)
+                    PasteButton(payloadType: String.self) { strings in
+                        Task { @MainActor in store.paste(strings.joined(separator: "\n"), into: projectID) }
+                    }
+                    .buttonBorderShape(.capsule)
+                }
+            }
         }
     }
 }
@@ -129,7 +149,11 @@ struct CostLine: View {
     let turn: Turn
 
     var body: some View {
-        if let cost = turn.cost, let model = turn.model {
+        if turn.kind == .build && turn.cost == nil {
+            Text("From the Claude app")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+        } else if let cost = turn.cost, let model = turn.model {
             Text("\(model.name) · \(cost < 0.01 ? "" : "about ")\(Money.text(cost))")
                 .font(.caption)
                 .foregroundStyle(.secondary)

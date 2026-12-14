@@ -29,9 +29,18 @@ struct HomeView: View {
                 }
 
                 Composer(placeholder: "A tip splitter for nights out...", sendLabel: "Plan it",
-                         text: $idea, lines: 3...10, listenForSiri: true) { said in
+                         text: $idea, lines: 3...10, listenForSiri: true,
+                         openInClaude: { said in
+                             idea = ""
+                             store.startInClaudeApp(idea: said)
+                         }) { said in
                     store.start(idea: said) { idea = "" }
                 }
+
+                Text("**Plan it** uses API credits. **Claude app** uses your Claude plan.")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                    .padding(.top, -12)
 
                 LazyVGrid(columns: [GridItem(.flexible(), spacing: 12), GridItem(.flexible())], spacing: 12) {
                     ForEach(starters) { starter in

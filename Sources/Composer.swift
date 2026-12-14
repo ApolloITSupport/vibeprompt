@@ -7,6 +7,8 @@ struct Composer: View {
     @Binding var text: String
     var lines: ClosedRange<Int> = 1...6
     var listenForSiri = false
+    /// Hands the text to the Claude app instead of spending credits.
+    let openInClaude: (String) -> Void
     let send: (String) -> Void
 
     @EnvironmentObject private var store: Store
@@ -45,7 +47,21 @@ struct Composer: View {
                     Text("Listening").font(.footnote).foregroundStyle(.secondary)
                 }
 
-                Spacer()
+                Spacer(minLength: 0)
+
+                if !dictation.isRecording {
+                    Button {
+                        focused = false
+                        openInClaude(trimmed)
+                    } label: {
+                        Label("Claude app", systemImage: "arrow.up.forward.app")
+                            .lineLimit(1)
+                            .fixedSize()
+                    }
+                    .buttonStyle(PillStyle())
+                    .disabled(trimmed.isEmpty)
+                    .opacity(trimmed.isEmpty ? 0.4 : 1)
+                }
 
                 Button {
                     dictation.stop()

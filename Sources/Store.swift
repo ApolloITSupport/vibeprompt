@@ -57,6 +57,10 @@ final class Store: ObservableObject {
     @Published var pending: Pending?
     @Published var showSettings = false
     @Published var showWelcome = false
+    /// Set when a prompt is too long to fill in, so it has to be pasted.
+    @Published var pasteNeeded: URL?
+    /// "chat" or "code": which part of the Claude app to open.
+    @Published var claudeAppMode = "chat" { didSet { defaults.set(claudeAppMode, forKey: "claudeAppMode") } }
     @Published private(set) var spentThisMonth = 0.0
 
     @Published var model: ClaudeModel = .sonnet { didSet { defaults.set(model.rawValue, forKey: "model") } }
@@ -78,6 +82,7 @@ final class Store: ObservableObject {
         model = ClaudeModel(rawValue: defaults.string(forKey: "model") ?? "") ?? .sonnet
         warnAt = defaults.object(forKey: "warnAt") as? Double ?? 5
         spentThisMonth = defaults.double(forKey: monthKey)
+        claudeAppMode = defaults.string(forKey: "claudeAppMode") ?? "chat"
         showWelcome = APIKey.load().isEmpty
         #if targetEnvironment(simulator)
         if let screen = defaults.string(forKey: "demo") {
@@ -197,6 +202,63 @@ final class Store: ObservableObject {
         run(id, kind: .build, system: Prompts.coder, user: user, effort: "medium")
     }
 
+    // MARK: The Claude app (uses your Claude plan, not API credits)
+
+    /// Saves a new project and hands it straight to the Claude app.
+    func startInClaudeApp(idea: String) {
+        let project = Project(turns: [Turn(kind: .you, text: idea)])
+        projects.insert(project, at: 0)
+        save()
+        path = [project.id]
+        openClaudeApp(project.id)
+    }
+
+    func openClaudeApp(_ id: UUID, adding request: String = "") {
+        if !request.isEmpty { change(id) { $0.turns.append(Turn(kind: .you, text: request)) } }
+        guard let project = project(id) else { return }
+        let prompt = handoffPrompt(project)
+
+        // Always copied as well, in case the app doesn't fill it in.
+        UIPasteboard.general.string = prompt
+        let base = claudeAppMode == "code" ? "https://claude.ai/code/new" : "https://claude.ai/new"
+        var link = URLComponents(string: base)!
+        link.queryItems = [URLQueryItem(name: "q", value: prompt)]
+        if let url = link.url, url.absoluteString.count <= 8000 {
+            UIApplication.shared.open(url)
+        } else {
+            pasteNeeded = URL(string: base)
+        }
+    }
+
+    private func handoffPrompt(_ project: Project) -> String {
+        var text = Prompts.handoff + "\n\n" + (project.plan?.text ?? project.idea)
+
+        // Requests made after whatever the text above already covers.
+        let covered = project.build ?? project.plan ?? project.turns.first
+        var changes: [String] = []
+        if let covered, let index = project.turns.firstIndex(of: covered) {
+            changes = project.turns[(index + 1)...].filter { $0.kind == .you }.map(\.text)
+        }
+        if let build = project.build { text += "\n\nCURRENT VERSION:\n\(build.text)" }
+        if !changes.isEmpty {
+            text += "\n\nCHANGES TO MAKE (oldest first):\n- " + changes.joined(separator: "\n- ")
+        }
+        return text
+    }
+
+    /// Brings an answer back from the Claude app so it can be previewed and kept.
+    func paste(_ text: String, into id: UUID) {
+        var reply = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !reply.isEmpty else { return }
+        // Copying just a code block leaves off the fence, so put it back for web pages.
+        let start = reply.prefix(200).lowercased()
+        if start.hasPrefix("<!doctype html") || start.hasPrefix("<html") {
+            reply = "```html index.html\n\(reply)\n```"
+        }
+        failure = nil
+        change(id) { $0.turns.append(Turn(kind: .build, text: reply)) }
+    }
+
     // MARK: Running
 
     private func run(_ id: UUID, kind: Turn.Kind, system: String, user: String, effort: String) {
@@ -274,6 +336,11 @@ enum Prompts {
     static let reviser = """
     You edit an existing build plan using a change request. Apply the change, keep everything else \
     and the same headings, and reply with only the full revised plan.
+    """
+
+    static let handoff = """
+    Build the following. Give every file in full in code blocks in your reply (not as an artifact), \
+    with the file name. For web apps, use one self-contained index.html that works well on a phone.
     """
 
     static let coder = """
