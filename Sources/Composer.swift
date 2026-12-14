@@ -35,9 +35,10 @@ struct Composer: View {
                     focused = false
                     if dictation.isRecording { dictation.stop() } else { listen() }
                 } label: {
-                    Label(dictation.isRecording ? "Stop" : "Talk",
-                          systemImage: dictation.isRecording ? "stop.fill" : "mic.fill")
+                    Image(systemName: dictation.isRecording ? "stop.fill" : "mic.fill")
+                        .frame(width: 20)
                 }
+                .accessibilityLabel(dictation.isRecording ? "Stop listening" : "Talk")
                 .buttonStyle(PillStyle())
 
                 if dictation.isRecording {
@@ -69,7 +70,7 @@ struct Composer: View {
                     send(trimmed)
                 } label: {
                     HStack(spacing: 6) {
-                        Text(sendLabel)
+                        Text(sendLabel).lineLimit(1).fixedSize()
                         Image(systemName: "arrow.up")
                     }
                     .font(.subheadline.weight(.bold))
