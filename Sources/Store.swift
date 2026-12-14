@@ -176,7 +176,7 @@ final class Store: ObservableObject {
                 makeBuild(id)
             } else if let plan = before.plan {
                 run(id, kind: .plan, system: Prompts.reviser,
-                    user: "CURRENT PLAN:\n\(plan.text)\n\nCHANGE:\n\(text)", effort: "low")
+                    user: tagged("plan", plan.text) + "\n\n" + tagged("change", text), effort: "low")
             } else {
                 makePlan(id)
             }
@@ -186,19 +186,18 @@ final class Store: ObservableObject {
     private func makePlan(_ id: UUID) {
         guard let project = project(id) else { return }
         let said = project.turns.filter { $0.kind == .you }.map(\.text).joined(separator: "\n")
-        run(id, kind: .plan, system: Prompts.planner, user: said, effort: "low")
+        run(id, kind: .plan, system: Prompts.planner, user: tagged("request", said), effort: "low")
     }
 
     private func makeBuild(_ id: UUID) {
         guard let project = project(id), let plan = project.plan else { return }
-        var user = plan.text
+        var parts = [tagged("plan", plan.text)]
         if let build = project.build {
-            user += "\n\nCURRENT VERSION:\n\(build.text)"
+            parts.append(tagged("current_version", build.text))
             let changes = project.waitingChanges
-            if !changes.isEmpty {
-                user += "\n\nCHANGES TO MAKE (oldest first):\n- " + changes.joined(separator: "\n- ")
-            }
+            if !changes.isEmpty { parts.append(tagged("changes", list(changes))) }
         }
+        let user = parts.joined(separator: "\n\n")
         run(id, kind: .build, system: Prompts.coder, user: user, effort: "medium")
     }
 
@@ -230,20 +229,35 @@ final class Store: ObservableObject {
         }
     }
 
+    /// The same translation as "Plan it", done by Claude inside its own app.
     private func handoffPrompt(_ project: Project) -> String {
-        var text = Prompts.handoff + "\n\n" + (project.plan?.text ?? project.idea)
+        let said = project.turns.filter { $0.kind == .you }.map(\.text)
+
+        if project.plan == nil && project.build == nil {
+            return Prompts.handoffPlanFirst + "\n\n" + tagged("request", said.joined(separator: "\n"))
+        }
+
+        var parts = [Prompts.handoffBuild]
+        // The original words keep details and purpose that a short plan can lose.
+        parts.append(tagged("request", project.idea))
+        if let plan = project.plan { parts.append(tagged("plan", plan.text)) }
 
         // Requests made after whatever the text above already covers.
-        let covered = project.build ?? project.plan ?? project.turns.first
-        var changes: [String] = []
-        if let covered, let index = project.turns.firstIndex(of: covered) {
-            changes = project.turns[(index + 1)...].filter { $0.kind == .you }.map(\.text)
+        if let covered = project.build ?? project.plan, let index = project.turns.firstIndex(of: covered) {
+            if let build = project.build { parts.append(tagged("current_version", build.text)) }
+            let changes = project.turns[(index + 1)...].filter { $0.kind == .you }.map(\.text)
+            if !changes.isEmpty { parts.append(tagged("changes", list(changes))) }
         }
-        if let build = project.build { text += "\n\nCURRENT VERSION:\n\(build.text)" }
-        if !changes.isEmpty {
-            text += "\n\nCHANGES TO MAKE (oldest first):\n- " + changes.joined(separator: "\n- ")
-        }
-        return text
+        return parts.joined(separator: "\n\n")
+    }
+
+    /// Tags show Claude where each piece of material starts and ends.
+    private func tagged(_ name: String, _ text: String) -> String {
+        "<\(name)>\n\(text)\n</\(name)>"
+    }
+
+    private func list(_ items: [String]) -> String {
+        "- " + items.joined(separator: "\n- ")
     }
 
     /// Brings an answer back from the Claude app so it can be previewed and kept.
@@ -323,32 +337,61 @@ final class Store: ObservableObject {
 }
 
 enum Prompts {
-    static let planner = """
-    You turn a rough, spoken or typed idea into a short, precise build plan for a coding assistant.
-    The text may come from speech-to-text, so fix obvious mis-hearings and self-corrections \
-    (the latest correction wins).
-    Reply with only the plan, using these headings on their own lines: Goal, Features, \
-    Look and feel, Done when, My guesses.
-    Use short lines starting with "- ". No other markdown. Keep every detail given, invent no \
-    extra features, and put anything you had to assume under My guesses.
+    private static let planFormat = """
+    Use these headings, each on its own line: Goal, What it's for, Features, Look and feel, \
+    Done when, My guesses, Questions for you. Use short lines starting with "- " and no other markdown.
+    Keep every detail the person gave and invent no extra features. Under What it's for, say who \
+    will use it and why, only as far as they said; leave the heading out if they didn't.
+    Put small assumptions under My guesses. Use Questions for you only when the answer would \
+    change what gets built: ask at most two, each with the answer you would pick. Leave that \
+    heading out when nothing important is unclear.
     """
+
+    private static let buildRules = """
+    Give every file in full inside a fenced code block whose opening line is the language and then \
+    the file name, for example ```html index.html
+    For web apps, use one self-contained index.html that works well on a phone, with no external \
+    libraries unless asked, so it can be previewed straight away. Start with one or two plain \
+    sentences saying what you made and finish with short steps to use it. When changing a current \
+    version, return every file in full again, keeping what already works.
+    """
+
+    static let planner = """
+    You turn someone's rough idea into a short, precise build plan that a coding assistant can \
+    follow. The idea is inside request tags. It was typed or spoken on a phone, so fix obvious \
+    speech-to-text mistakes; where they correct themselves, the latest wording wins. They will \
+    read and edit your plan before anything is built, so reply with only the plan.
+    """ + "\n" + planFormat
 
     static let reviser = """
-    You edit an existing build plan using a change request. Apply the change, keep everything else \
-    and the same headings, and reply with only the full revised plan.
-    """
-
-    static let handoff = """
-    Build the following. Give every file in full in code blocks in your reply (not as an artifact), \
-    with the file name. For web apps, use one self-contained index.html that works well on a phone.
-    """
+    You update a build plan. The plan is inside plan tags and the person's latest message, typed \
+    or spoken, is inside change tags. The message may ask for a change or answer one of your \
+    questions. Apply it, remove any question it answers, keep everything else, and reply with \
+    only the full updated plan.
+    """ + "\n" + planFormat
 
     static let coder = """
-    You are an expert software engineer building from a plan. Start with one or two plain sentences \
-    saying what you made. Then give every file in full inside a fenced code block whose opening line \
-    is the language and then the file name, for example ```html index.html
-    For web apps, use one self-contained index.html that works well on a phone, with no external \
-    libraries unless asked. Finish with short steps to use it. When changing a current version, \
-    return every file in full again.
-    """
+    You are an expert software engineer. Build what the plan inside plan tags describes. If there \
+    are current_version tags, that is what you built before: apply the requests inside changes tags \
+    to it. Where the plan still has open questions, go with the answer it suggests.
+    """ + "\n" + buildRules
+
+    static let handoffPlanFirst = """
+    I want to build something. My rough idea is inside the request tags. I typed or spoke it on my \
+    phone, so fix obvious speech-to-text mistakes; where I correct myself, the latest wording wins.
+
+    Don't write any code yet. First turn it into a short plan so I can check you understood me. \
+    Then stop and wait for my OK or changes.
+    """ + "\n" + planFormat + "\n\n" + """
+    Once I say OK, build it like this. Put the code in your reply itself, not in an artifact, \
+    because I will copy it into another app.
+    """ + "\n" + buildRules
+
+    static let handoffBuild = """
+    Please build this for me. My original words are inside request tags and the agreed plan, if \
+    any, is inside plan tags; the plan wins where they differ. If there are current_version tags, \
+    apply the requests inside changes tags to that version. If something important is unclear, ask \
+    me before building. Put the code in your reply itself, not in an artifact, because I will copy \
+    it into another app.
+    """ + "\n" + buildRules
 }

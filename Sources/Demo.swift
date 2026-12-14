@@ -9,6 +9,9 @@ enum Demo {
         Goal
         - Split a restaurant bill between friends
 
+        What it's for
+        - Settling up with friends at the end of a night out
+
         Features
         - Enter the total and number of people
         - Choose a tip with one tap
@@ -18,6 +21,9 @@ enum Demo {
 
         My guesses
         - Amounts are in pounds
+
+        Questions for you
+        - Round each share up? I'd say yes
         """
         let build = """
         Here's your tip splitter. Enter the bill, pick a tip and it shows each share.

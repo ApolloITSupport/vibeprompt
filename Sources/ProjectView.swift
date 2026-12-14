@@ -166,7 +166,7 @@ struct PlanCard: View {
     let canEdit: Bool
     let edit: () -> Void
 
-    private let headings = ["Goal", "Features", "Look and feel", "Done when", "My guesses"]
+    private let headings = ["Goal", "What it's for", "Features", "Look and feel", "Done when", "My guesses", "Questions for you"]
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
@@ -181,6 +181,7 @@ struct PlanCard: View {
             }
             ForEach(Array(turn.text.components(separatedBy: "\n").enumerated()), id: \.offset) { _, line in
                 let name = line.trimmingCharacters(in: CharacterSet(charactersIn: "#*: "))
+                    .replacingOccurrences(of: "\u{2019}", with: "'")
                 if headings.contains(name) {
                     Text(name)
                         .font(.subheadline.weight(.bold))

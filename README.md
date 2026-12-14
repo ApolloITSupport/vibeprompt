@@ -18,7 +18,8 @@ to keep your projects.
 ## Use your Claude plan instead
 
 Tap **Claude app** to open Claude with your prompt filled in (it is copied too).
-Press send there, copy the answer, come back and tap **Paste** to preview it.
+Press send there. For a new idea Claude shows a plan first: reply OK or ask for
+changes. Then copy the finished answer, come back and tap **Paste** to preview it.
 No API key needed. Choose Chat or Claude Code in Settings.
 
 ## Claude API credits
