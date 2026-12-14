@@ -1,0 +1,25 @@
+name: VibePrompt
+options:
+  bundleIdPrefix: com.apolloitsupport
+  deploymentTarget:
+    iOS: "17.0"
+targets:
+  VibePrompt:
+    type: application
+    platform: iOS
+    sources: [Sources]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.apolloitsupport.vibeprompt
+        SWIFT_VERSION: "5.0"
+        TARGETED_DEVICE_FAMILY: "1"
+    info:
+      path: Info.plist
+      properties:
+        CFBundleDisplayName: VibePrompt
+        CFBundleShortVersionString: "1.0"
+        CFBundleVersion: "1"
+        UILaunchScreen: {}
+        UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
+        NSMicrophoneUsageDescription: Used to hear what you want to build.
+        NSSpeechRecognitionUsageDescription: Used to turn your speech into text.
