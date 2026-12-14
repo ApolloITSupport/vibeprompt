@@ -32,7 +32,7 @@ enum Demo {
         let planTurn = Turn(kind: .plan, text: plan, cost: 0.004, model: .sonnet)
         let buildTurn = Turn(kind: .build, text: build, cost: 0.031, model: .sonnet)
         let sample = Project(turns: [idea, planTurn])
-        let built = Project(turns: [idea, buildTurn])
+        let built = Project(turns: [idea, planTurn, buildTurn])
         let other = Project(updated: Date().addingTimeInterval(-86_400),
                             turns: [Turn(kind: .you, text: "A script that tidies my Downloads folder"), planTurn])
 

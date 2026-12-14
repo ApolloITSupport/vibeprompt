@@ -128,7 +128,7 @@ struct CostLine: View {
 
     var body: some View {
         if let cost = turn.cost, let model = turn.model {
-            Text("\(model.name) · about \(Money.text(cost))")
+            Text("\(model.name) · \(cost < 0.01 ? "" : "about ")\(Money.text(cost))")
                 .font(.caption)
                 .foregroundStyle(.secondary)
         }

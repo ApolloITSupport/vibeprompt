@@ -124,7 +124,9 @@ struct SettingsView: View {
                                     Image(systemName: "checkmark.circle.fill").foregroundStyle(Theme.accent)
                                 }
                             }
+                            .contentShape(Rectangle())
                         }
+                        .buttonStyle(.plain)
                     }
                 }
 
